@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaaS privée – Proxmox</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --orange: #e57000;
+    --orange-dark: #b85a00;
+    --bg: #f4f4f4;
+    --panel: #ffffff;
+    --text: #1d1d1d;
+    --muted: #6b6b6b;
+    --border: #dcdcdc;
+    --head: #1b1b1b;
+    --ok: #1f8a4c;
+    --bad: #c62828;
+    --term-bg: #111;
+    --term-fg: #e8e8e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141414; --panel: #1f1f1f; --text: #f1f1f1; --muted: #a0a0a0;
+      --border: #333; --head: #000; --term-bg: #000;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { background: var(--head); border-bottom: 4px solid var(--orange); color: #fff;
+           padding: 14px 20px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+  header h1 span { color: var(--orange); }
+  header .meta { margin-left: auto; font-size: .85rem; color: #bbb; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 20px;
+         grid-template-columns: 340px 1fr; align-items: start; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; padding: 12px; } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+            border-top: 3px solid var(--orange); padding: 16px; }
+  section h2 { margin: 0 0 12px; font-size: 1rem; }
+  label { display: block; font-size: .8rem; color: var(--muted); margin: 10px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; font: inherit; color: var(--text);
+                  background: var(--panel); border: 1px solid var(--border); border-radius: 4px; }
+  input:focus, select:focus { outline: 2px solid var(--orange); border-color: var(--orange); }
+  .seg { display: flex; gap: 8px; }
+  .seg label { flex: 1; margin: 0; }
+  .seg input { position: absolute; opacity: 0; width: 0; }
+  .seg span { display: block; text-align: center; padding: 9px; border: 1px solid var(--border);
+              border-radius: 4px; cursor: pointer; color: var(--text); font-size: .9rem; }
+  .seg input:checked + span { background: var(--orange); border-color: var(--orange); color: #fff; font-weight: 600; }
+  .seg input:focus-visible + span { outline: 2px solid var(--orange); outline-offset: 2px; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 4px; padding: 9px 14px;
+           background: var(--orange); color: #fff; font-weight: 600; }
+  button:hover { background: var(--orange-dark); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+  button.ghost:hover { border-color: var(--orange); color: var(--orange); }
+  button.danger { background: var(--bad); }
+  form button[type=submit] { width: 100%; margin-top: 16px; padding: 11px; }
+  #msg { margin-top: 10px; font-size: .85rem; min-height: 1.2em; }
+  #msg.err { color: var(--bad); } #msg.ok { color: var(--ok); }
+  .empty { color: var(--muted); padding: 24px 0; text-align: center; }
+  .app { border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+  .app-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .app-name { font-weight: 700; font-size: 1.02rem; }
+  .badge { font-size: .72rem; padding: 2px 8px; border-radius: 10px; font-weight: 600; color: #fff; }
+  .s-pending, .s-deploying, .s-deleting { background: var(--orange); }
+  .s-online { background: var(--ok); } .s-failed { background: var(--bad); }
+  .tag { font-size: .72rem; padding: 2px 7px; border: 1px solid var(--border); border-radius: 4px; color: var(--muted); }
+  .app-info { margin: 8px 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+  .app-info a { color: var(--orange); font-weight: 600; }
+  .err-line { color: var(--bad); font-size: .85rem; margin: 6px 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  pre.term { background: var(--term-bg); color: var(--term-fg); padding: 10px; border-radius: 4px;
+             max-height: 280px; overflow: auto; font: .78rem/1.4 ui-monospace, Consolas, monospace;
+             white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; border-left: 3px solid var(--orange); }
+  .timer { font-variant-numeric: tabular-nums; font-size: .8rem; font-weight: 600; color: var(--orange);
+           border: 1px solid var(--orange); border-radius: 10px; padding: 1px 8px; }
+  .termbar { display: flex; align-items: center; justify-content: space-between; margin-top: 10px;
+             background: #000; color: #bbb; font-size: .75rem; padding: 5px 10px; border-radius: 4px 4px 0 0;
+             border-left: 3px solid var(--orange); }
+  .termbar + pre.term { margin-top: 0; border-radius: 0 0 4px 4px; }
+  .termbar button { padding: 2px 10px; font-size: .72rem; color: #ddd; border-color: #555; }
+  pre.term .cmd { color: var(--orange); font-weight: 700; }
+  pre.term .step { color: #fff; font-weight: 700; }
+  pre.term .bad { color: #ff6b6b; }
+  pre.term .good { color: #5fd38d; }
+  .pulse { animation: p 1.2s infinite; } @keyframes p { 50% { opacity: .55; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>PaaS</span> privée sur Proxmox</h1>
+  <div class="meta" id="meta"></div>
+</header>
+
+<main>
+  <section>
+    <h2>Nouveau déploiement</h2>
+    <form id="form" autocomplete="off">
+      <label for="name">Nom de l'application</label>
+      <input id="name" name="name" placeholder="mon-app" required pattern="[a-z][a-z0-9\-]{1,28}[a-z0-9]" title="3 à 30 caractères : minuscules, chiffres, tirets">
+
+      <label>Type de machine</label>
+      <div class="seg">
+        <label><input type="radio" name="machine_type" value="lxc" checked><span>Conteneur LXC</span></label>
+        <label><input type="radio" name="machine_type" value="vm"><span>Machine virtuelle</span></label>
+      </div>
+
+      <label for="framework">Framework</label>
+      <select id="framework" name="framework"></select>
+
+      <label for="repo_url">Dépôt GitHub</label>
+      <input id="repo_url" name="repo_url" type="url" placeholder="https://github.com/utilisateur/projet" required>
+
+      <label for="branch">Branche</label>
+      <input id="branch" name="branch" value="main" required>
+
+      <label for="size">Taille</label>
+      <select id="size" name="size"></select>
+
+      <button type="submit" id="submit">Déployer</button>
+      <div id="msg" role="status"></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Applications</h2>
+    <div id="list"><div class="empty">Chargement…</div></div>
+  </section>
+</main>
+
+<script>
+const LABELS = { pending: "en attente", deploying: "déploiement…", online: "en ligne",
+                 failed: "échec", deleting: "suppression…" };
+const FW = { django: "Django", flask: "Flask", node: "Node.js", laravel: "Laravel", static: "Site statique" };
+const openLogs = new Set();      // applications dont le journal est ouvert
+const confirming = new Map();    // id -> timestamp du premier clic sur Supprimer
+let lastSignature = "";
+
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" } });
+  let body = {};
+  try { body = await res.json(); } catch (e) {}
+  if (!res.ok) throw Object.assign(new Error(body.error || res.statusText), { details: body.details });
+  return body;
+}
+
+async function loadConfig() {
+  const cfg = await api("/api/config");
+  $("#framework").innerHTML = cfg.frameworks.map(f => `<option value="${f}">${FW[f] || f}</option>`).join("");
+  $("#size").innerHTML = Object.entries(cfg.sizes).map(([k, v]) =>
+    `<option value="${k}">${k} – ${v.cores} vCPU, ${v.memory} Mo, ${v.disk_gb} Go</option>`).join("");
+  $("#meta").textContent = cfg.configured
+    ? `${cfg.free_ips} adresse(s) IP libre(s)`
+    : "⚠ Serveur non configuré (PM_ENDPOINT / PM_API_TOKEN)";
+}
+
+function fmt(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const m = String(Math.floor(sec / 60)).padStart(2, "0"), s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+// Chronomètre : défilant tant que le déploiement est en cours, figé ensuite.
+function timerHtml(a) {
+  if (a.duration != null) return `<span class="timer" title="Durée du déploiement">⏱ ${fmt(a.duration)}</span>`;
+  if (!a.created_ts) return "";
+  const live = ["pending", "deploying"].includes(a.status);
+  return `<span class="timer" ${live ? `data-live="1" data-start="${a.created_ts}"` : ""}
+    title="Durée du déploiement">⏱ ${fmt(Date.now() / 1000 - a.created_ts)}</span>`;
+}
+
+function tick() {
+  document.querySelectorAll(".timer[data-live]").forEach(el => {
+    el.textContent = "⏱ " + fmt(Date.now() / 1000 - Number(el.dataset.start));
+  });
+}
+
+// Coloration du terminal : commandes en orange, étapes en blanc, erreurs en rouge.
+function colorize(text) {
+  return text.split("\n").map(line => {
+    const e = esc(line);
+    if (/^\$ /.test(line) || /(\(remote-exec\): |^)\+ /.test(line)) return `<span class="cmd">${e}</span>`;
+    if (/Error|ECHEC|failed|erreur/i.test(line) && !/^\+ /.test(line)) return `<span class="bad">${e}</span>`;
+    if (/==>|^\[\d{4}-/.test(line) && !/ECHEC/.test(line)) return `<span class="step">${e}</span>`;
+    if (/Apply complete|Destroy complete|successfully|en ligne/i.test(line)) return `<span class="good">${e}</span>`;
+    return e;
+  }).join("\n");
+}
+
+function card(a) {
+  const busy = ["pending", "deploying", "deleting"].includes(a.status);
+  const link = a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)}</a>` : esc(a.ip);
+  const confirm = confirming.has(a.id);
+  return `<div class="app" data-id="${a.id}">
+    <div class="app-top">
+      <span class="app-name">${esc(a.name)}</span>
+      <span class="badge s-${a.status} ${busy ? "pulse" : ""}">${LABELS[a.status] || a.status}</span>
+      <span class="tag">${a.machine_type === "vm" ? "VM" : "LXC"}</span>
+      <span class="tag">${esc(FW[a.framework] || a.framework)}</span>
+      ${timerHtml(a)}
+    </div>
+    <div class="app-info">Adresse : ${link}<br>Dépôt : ${esc(a.repo_url)} (${esc(a.branch)})<br>Créée le ${esc(a.created_at)}</div>
+    ${a.error ? `<div class="err-line">${esc(a.error)}</div>` : ""}
+    <div class="actions">
+      <button class="ghost" data-act="logs">${openLogs.has(a.id) ? "Masquer le journal" : "Journal"}</button>
+      <button class="${confirm ? "danger" : "ghost"}" data-act="delete" ${busy ? "disabled" : ""}>
+        ${confirm ? "Confirmer la suppression" : "Supprimer"}</button>
+      ${confirm ? '<button class="ghost" data-act="cancel">Annuler</button>' : ""}
+    </div>
+    ${openLogs.has(a.id) ? `<div class="termbar"><span>Terminal : commandes et sorties</span>
+      <button class="ghost" data-act="copy">Copier</button></div>
+      <pre class="term" id="log-${a.id}">Chargement…</pre>` : ""}
+  </div>`;
+}
+
+async function refresh() {
+  try {
+    const items = await api("/api/deployments");
+    const signature = JSON.stringify(items) + [...openLogs] + [...confirming.keys()];
+    if (signature !== lastSignature) {           // ne reconstruit la liste que si elle change
+      lastSignature = signature;
+      $("#list").innerHTML = items.length ? items.map(card).join("")
+        : '<div class="empty">Aucune application déployée.</div>';
+    }
+    for (const id of openLogs) await refreshLog(id);
+  } catch (e) { /* serveur indisponible : on réessaie au prochain tour */ }
+}
+
+async function refreshLog(id) {
+  const el = document.getElementById("log-" + id);
+  if (!el) return;
+  try {
+    const { logs } = await api(`/api/deployments/${id}/logs?lines=1500`);
+    const raw = logs || "(journal vide)";
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30 || !el.dataset.raw;
+    if (el.dataset.raw !== raw) {
+      el.dataset.raw = raw;
+      el.innerHTML = colorize(raw);
+      if (atBottom) el.scrollTop = el.scrollHeight;
+    }
+  } catch (e) { el.textContent = "Journal indisponible."; }
+}
+
+$("#list").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = btn.closest(".app").dataset.id;
+  const act = btn.dataset.act;
+  if (act === "logs") { openLogs.has(id) ? openLogs.delete(id) : openLogs.add(id); lastSignature = ""; }
+  if (act === "copy") {
+    const el = document.getElementById("log-" + id);
+    try { await navigator.clipboard.writeText(el ? (el.dataset.raw || "") : ""); btn.textContent = "Copié ✓"; }
+    catch (e) { btn.textContent = "Copie impossible"; }
+    setTimeout(() => { btn.textContent = "Copier"; }, 1500);
+    return;
+  }
+  if (act === "cancel") { confirming.delete(id); lastSignature = ""; }
+  if (act === "delete") {
+    if (!confirming.has(id)) {
+      confirming.set(id, Date.now()); lastSignature = "";
+      setTimeout(() => { if (confirming.delete(id)) lastSignature = ""; }, 8000);
+    } else {
+      confirming.delete(id); lastSignature = "";
+      try { await api(`/api/deployments/${id}`, { method: "DELETE" }); }
+      catch (e) { alert(e.message); }
+    }
+  }
+  refresh();
+});
+
+$("#form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = $("#msg"), btn = $("#submit");
+  msg.className = ""; msg.textContent = "";
+  const data = Object.fromEntries(new FormData(ev.target).entries());
+  btn.disabled = true;
+  try {
+    const rec = await api("/api/deploy", { method: "POST", body: JSON.stringify(data) });
+    msg.className = "ok"; msg.textContent = `Déploiement lancé (${rec.ip}).`;
+    $("#name").value = ""; $("#repo_url").value = "";
+    openLogs.add(rec.id); lastSignature = "";
+    loadConfig(); refresh();
+  } catch (e) {
+    msg.className = "err";
+    msg.textContent = [e.message, ...(e.details || [])].join(" ");
+  } finally { btn.disabled = false; }
+});
+
+loadConfig().then(refresh);
+setInterval(refresh, 2000);
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
